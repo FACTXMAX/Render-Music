@@ -11,63 +11,63 @@ export function registerStatsRoutes(app, { db, auth }) {
   // Per-track counters. ?days=N limits to the last N days (0/omitted = all time).
   app.get('/v1/stats/tracks', { preHandler: auth.requireDevice }, async (req) => {
     const since = sinceFor(req.query.days);
-    const tracks = db
-      .prepare(
-        `SELECT track_ref AS trackId,
-                COUNT(*) AS plays,
-                COALESCE(SUM(json_extract(data,'$.completed')),0) AS completed,
-                COALESCE(SUM(json_extract(data,'$.skipped')),0)   AS skips,
-                COALESCE(SUM(json_extract(data,'$.listenedMs')),0) AS listenedMs,
-                MAX(json_extract(data,'$.startedAt')) AS lastPlayedAt,
-                MIN(json_extract(data,'$.startedAt')) AS firstPlayedAt
-           FROM entities
-          WHERE type='play' AND json_extract(data,'$.startedAt') >= ?
-          GROUP BY track_ref`
-      )
-      .all(since);
-    return { since, tracks };
+    const { rows } = await db.query(
+      `SELECT track_ref AS "trackId",
+              COUNT(*) AS plays,
+              COUNT(*) FILTER (WHERE data->>'completed' = 'true') AS completed,
+              COUNT(*) FILTER (WHERE data->>'skipped'   = 'true') AS skips,
+              COALESCE(SUM((data->>'listenedMs')::bigint), 0) AS "listenedMs",
+              MAX(started_at) AS "lastPlayedAt",
+              MIN(started_at) AS "firstPlayedAt"
+         FROM entities
+        WHERE type = 'play' AND started_at >= $1
+        GROUP BY track_ref`,
+      [since]
+    );
+    return { since, tracks: rows };
   });
 
   app.get('/v1/stats/summary', { preHandler: auth.requireDevice }, async (req) => {
     const since = sinceFor(req.query.days ?? '30');
-    const totals = db
-      .prepare(
+    const totals = (
+      await db.query(
         `SELECT COUNT(*) AS plays,
-                COALESCE(SUM(json_extract(data,'$.listenedMs')),0) AS listenedMs,
-                COUNT(DISTINCT track_ref) AS distinctTracks
-           FROM entities WHERE type='play' AND json_extract(data,'$.startedAt') >= ?`
+                COALESCE(SUM((data->>'listenedMs')::bigint), 0) AS "listenedMs",
+                COUNT(DISTINCT track_ref) AS "distinctTracks"
+           FROM entities WHERE type = 'play' AND started_at >= $1`,
+        [since]
       )
-      .get(since);
-    const topTracks = db
-      .prepare(
-        `SELECT p.track_ref AS trackId,
-                json_extract(t.data,'$.title')  AS title,
-                json_extract(t.data,'$.artist') AS artist,
-                COUNT(*) AS plays,
-                SUM(json_extract(p.data,'$.listenedMs')) AS listenedMs
+    ).rows[0];
+    const topTracks = (
+      await db.query(
+        `SELECT p.track_ref AS "trackId", t.data->>'title' AS title, t.data->>'artist' AS artist,
+                COUNT(*) AS plays, COALESCE(SUM((p.data->>'listenedMs')::bigint), 0) AS "listenedMs"
            FROM entities p
-           LEFT JOIN entities t ON t.type='track' AND t.id = p.track_ref
-          WHERE p.type='play' AND json_extract(p.data,'$.startedAt') >= ?
-          GROUP BY p.track_ref ORDER BY plays DESC, listenedMs DESC LIMIT 20`
+           LEFT JOIN entities t ON t.type = 'track' AND t.id = p.track_ref
+          WHERE p.type = 'play' AND p.started_at >= $1
+          GROUP BY p.track_ref, t.data->>'title', t.data->>'artist'
+          ORDER BY plays DESC, "listenedMs" DESC LIMIT 20`,
+        [since]
       )
-      .all(since);
-    const daily = db
-      .prepare(
-        `SELECT strftime('%Y-%m-%d', json_extract(data,'$.startedAt')/1000, 'unixepoch') AS day,
-                COUNT(*) AS plays,
-                SUM(json_extract(data,'$.listenedMs')) AS listenedMs
-           FROM entities WHERE type='play' AND json_extract(data,'$.startedAt') >= ?
-          GROUP BY day ORDER BY day`
+    ).rows;
+    const daily = (
+      await db.query(
+        `SELECT to_char(to_timestamp(started_at / 1000.0) AT TIME ZONE 'UTC', 'YYYY-MM-DD') AS day,
+                COUNT(*) AS plays, COALESCE(SUM((data->>'listenedMs')::bigint), 0) AS "listenedMs"
+           FROM entities WHERE type = 'play' AND started_at >= $1
+          GROUP BY 1 ORDER BY 1`,
+        [since]
       )
-      .all(since);
-    const byDevice = db
-      .prepare(
-        `SELECT json_extract(data,'$.deviceId') AS deviceId, COUNT(*) AS plays,
-                SUM(json_extract(data,'$.listenedMs')) AS listenedMs
-           FROM entities WHERE type='play' AND json_extract(data,'$.startedAt') >= ?
-          GROUP BY deviceId`
+    ).rows;
+    const byDevice = (
+      await db.query(
+        `SELECT data->>'deviceId' AS "deviceId", COUNT(*) AS plays,
+                COALESCE(SUM((data->>'listenedMs')::bigint), 0) AS "listenedMs"
+           FROM entities WHERE type = 'play' AND started_at >= $1
+          GROUP BY 1`,
+        [since]
       )
-      .all(since);
+    ).rows;
     return { since, totals, topTracks, daily, byDevice };
   });
 }

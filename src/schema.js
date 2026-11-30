@@ -4,7 +4,9 @@
 export const ID_RE = /^[A-Za-z0-9_.:-]{1,128}$/;
 export const SETTING_ID_RE = /^[a-z0-9_.-]{1,100}$/;
 
-const str = (max, min = 0) => (v) => typeof v === 'string' && v.length >= min && v.length <= max;
+// Postgres JSONB cannot store NUL characters, so reject them up front.
+const clean = (s) => !s.includes('\u0000');
+const str = (max, min = 0) => (v) => typeof v === 'string' && v.length >= min && v.length <= max && clean(v);
 const nul = (f) => (v) => v === null || f(v);
 const int = (min, max) => (v) => Number.isInteger(v) && v >= min && v <= max;
 const num = (min, max) => (v) => typeof v === 'number' && Number.isFinite(v) && v >= min && v <= max;
@@ -17,7 +19,7 @@ const position = (v) => typeof v === 'string' && /^[0-9A-Za-z]{1,128}$/.test(v);
 const json64k = (v) => {
   try {
     const s = JSON.stringify(v);
-    return typeof s === 'string' && s.length <= 65536;
+    return typeof s === 'string' && s.length <= 65536 && !s.includes('\\u0000');
   } catch {
     return false;
   }
