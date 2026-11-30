@@ -1,0 +1,24 @@
+# Render Blueprint: New > Blueprint > pick this repo.
+services:
+  - type: web
+    name: music-sync
+    runtime: node
+    plan: starter            # persistent disks require a paid instance
+    region: singapore        # closest Render region to India
+    buildCommand: npm install --omit=dev
+    startCommand: node src/server.js
+    healthCheckPath: /healthz
+    autoDeploy: true
+    disk:
+      name: music-data
+      mountPath: /var/data   # SQLite DB, audio blobs, backups live here and survive redeploys
+      sizeGB: 10
+    envVars:
+      - key: NODE_VERSION
+        value: 20.18.0
+      - key: NODE_ENV
+        value: production
+      - key: DATA_DIR
+        value: /var/data
+      - key: ADMIN_SECRET
+        generateValue: true

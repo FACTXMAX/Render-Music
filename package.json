@@ -1,0 +1,19 @@
+{
+  "name": "music-sync-server",
+  "version": "1.0.0",
+  "description": "Personal music ecosystem: sync + blob server for Render",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=20" },
+  "scripts": {
+    "start": "node src/server.js",
+    "dev": "node --watch src/server.js",
+    "test": "node --test",
+    "pair": "node scripts/pair.mjs"
+  },
+  "dependencies": {
+    "@fastify/rate-limit": "^9.1.0",
+    "better-sqlite3": "^11.3.0",
+    "fastify": "^4.28.1"
+  }
+}
